@@ -56,3 +56,4 @@ button:active{transform:scale(.97)}
 .note{font-size:13px;color:var(--mut);line-height:1.7;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}
 #toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:#fff;color:#111;padding:10px 16px;border-radius:999px;z-index:30;font-weight:600;max-width:90vw;text-align:center}
 #toast[hidden]{display:none}
+.copybtn{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;white-space:nowrap;min-height:0}
