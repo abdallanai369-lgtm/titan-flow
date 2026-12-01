@@ -71,7 +71,12 @@ const nodeById = id => flow().nodes.find(n => n.id === id);
 let conn = null;      // {from, port}
 let selected = null;
 let run = null;       // {stop:bool, log:[], links:[]}
-let lastRun = { log: [], links: [] };
+let lastRun = loadLastRun();
+function loadLastRun() {
+  try { const r = JSON.parse(localStorage.getItem('titanflow.lastrun')); if (r && Array.isArray(r.log) && Array.isArray(r.links)) return r; } catch (e) {}
+  return { log: [], links: [] };
+}
+function saveLastRun() { try { localStorage.setItem('titanflow.lastrun', JSON.stringify({ log: lastRun.log.slice(-200), links: lastRun.links })); } catch (e) {} }
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
 
@@ -241,6 +246,8 @@ function openMenu() {
     h('div', { class: 'row' },
       h('button', { onclick: () => { const f = { id: uid(), name: 'Flow جديد', nodes: [], edges: [] }; f.nodes.push({ id: uid(), type: 'trigger', x: 40, y: 30, cfg: {} }); S.flows.push(f); S.cur = f.id; save(); $('#sheetWrap').hidden = true; render(); } }, '＋ Flow جديد'),
       h('button', { class: 'danger', onclick: () => { if (S.flows.length > 1 && confirm('حذف هذا الـ Flow؟')) { S.flows = S.flows.filter(f => f.id !== S.cur); S.cur = S.flows[0].id; save(); $('#sheetWrap').hidden = true; render(); } else if (S.flows.length <= 1) toast('لازم يفضل Flow واحد على الأقل'); } }, 'حذف الحالي')),
+    h('div', { class: 'row' },
+      h('button', { onclick: () => { const src = flow(); const cp = sanitize({ flow: JSON.parse(JSON.stringify(src)) }); cp.name = (src.name + ' (نسخة)').slice(0, 40); S.flows.push(cp); S.cur = cp.id; save(); $('#sheetWrap').hidden = true; render(); toast('اتعملت نسخة'); } }, '⧉ نسخ الـ Flow')),
     h('h3', {}, 'قوالب جاهزة'), h('div', { class: 'list' }, TEMPLATES.map(t => h('button', { onclick: () => { const f = t.make(); S.flows.push(f); S.cur = f.id; save(); $('#sheetWrap').hidden = true; render(); toast('اتفتح القالب'); } }, t.title, h('small', {}, t.sub)))),
     h('h3', {}, 'تصدير / استيراد'),
     h('div', { class: 'row' }, h('button', { onclick: exportFlow }, '⬇ تصدير JSON'), h('button', { onclick: openImport }, '⬆ استيراد')),
@@ -335,14 +342,15 @@ async function runFlow() {
     if (!starts.length) { L('مفيش عقدة "بداية". ضيف واحدة ووصّلها.', 'e'); }
     for (const s of starts) await exec(s.id, [{}], 0);
     L(r.stop ? 'اتوقف.' : `خلص. ${r.links.length} رابط واتساب جاهز.`, r.stop ? 'w' : 'o');
-  } catch (e) { L('خطأ: ' + e.message, 'e'); }
-  run = null; setRunning(false);
+  } catch (e) { L('خطأ: ' + e.message, 'e'); const bad = $(`.node[data-id="${r.curNode}"]`); bad && bad.classList.add('err'); }
+  run = null; setRunning(false); saveLastRun();
   document.querySelectorAll('.node.running').forEach(x => x.classList.remove('running'));
   openResults();
   async function exec(id, items, depth) {
     if (r.stop) return;
     if (depth > 60) throw new Error('الـ Flow طويل أو فيه دايرة');
     const n = f.nodes.find(x => x.id === id); if (!n) return;
+    r.curNode = id;
     const el = $(`.node[data-id="${id}"]`); el && el.classList.add('running');
     const T = TYPES[n.type], c = n.cfg; let outs = { out: items };
     switch (n.type) {
@@ -356,7 +364,7 @@ async function runFlow() {
           const p = normPhone(it[c.phoneField], c.cc);
           if (!p) { L(`⚠ تخطي ${it.name || '#' + (i + 1)}: رقم غير صالح (${it[c.phoneField] || 'فاضي'})`, 'w'); return; }
           const link = `https://wa.me/${p}?text=${encodeURIComponent(it.message || '')}`;
-          r.links.push({ name: it.name || p, phone: p, link, done: false }); ok.push({ ...it, link });
+          r.links.push({ name: it.name || p, phone: p, link, msg: it.message || '', done: false }); ok.push({ ...it, link });
         });
         L(`💬 روابط واتساب: ${ok.length}`); outs = { out: ok }; break; }
       case 'reminder': {
@@ -387,7 +395,8 @@ function openResults() {
     h('h3', {}, `روابط واتساب (${r.links.length})`),
     h('div', {}, r.links.length ? r.links.map(l => { const row = h('div', { class: 'link' + (l.done ? ' done' : '') },
       h('div', { class: 't' }, h('b', {}, l.name), h('span', { dir: 'ltr' }, '+' + l.phone)),
-      h('a', { href: l.link, target: '_blank', rel: 'noopener', onclick: () => { l.done = true; row.classList.add('done'); } }, 'افتح واتساب')); return row; }) : h('div', { class: 'note' }, 'مفيش روابط. ضيف عقدة "رابط واتساب" في آخر الـ Flow.')),
+      h('a', { href: l.link, target: '_blank', rel: 'noopener', onclick: () => { l.done = true; row.classList.add('done'); saveLastRun(); } }, 'افتح واتساب'),
+      h('button', { class: 'copybtn', onclick: () => { const msg = l.msg || ''; navigator.clipboard && navigator.clipboard.writeText(msg).then(() => toast('اتنسخت الرسالة'), () => toast('تعذّر النسخ')); } }, 'نسخ')); return row; }) : h('div', { class: 'note' }, 'مفيش روابط. ضيف عقدة "رابط واتساب" في آخر الـ Flow.')),
     h('div', { class: 'note' }, 'كل رابط بيفتح واتساب والرسالة جاهزة. لازم تدوس إرسال بنفسك.'),
     h('div', { class: 'row' }, h('button', { class: 'primary', onclick: closeSheet }, 'إغلاق')));
 }
